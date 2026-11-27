@@ -1,6 +1,57 @@
 // Pedaços de HTML reutilizados em vários lugares
-import { icon } from './icons.js';
+import { icon, refreshIcons } from './icons.js';
 import { esc, initials } from '../utils.js';
+import { toast } from './toast.js';
+
+// Fallback para contexto sem HTTPS (navigator.clipboard só existe em contexto seguro).
+function legacyCopy(text) {
+  const prev = document.activeElement;
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none;';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  ta.remove();
+  prev?.focus?.({ preventScroll: true });
+  return ok;
+}
+
+/**
+ * Copia `text` para a área de transferência e avisa por toast.
+ * Se `btn` for passado, o ícone dele vira "check" por 1,5 s e depois volta.
+ */
+export async function copyText(text, btn = null) {
+  let ok = false;
+  try {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } else {
+      ok = legacyCopy(text);
+    }
+  } catch {
+    ok = legacyCopy(text);
+  }
+  if (!ok) { toast('Não foi possível copiar', { type: 'error' }); return false; }
+
+  toast('Link copiado', { type: 'success' });
+  if (btn) {
+    clearTimeout(btn._copyTimer);
+    btn.classList.add('is-copied');
+    btn.innerHTML = icon('check');
+    btn._copyTimer = setTimeout(() => {
+      if (!btn.isConnected) return;
+      btn.classList.remove('is-copied');
+      btn.innerHTML = icon('copy');
+      refreshIcons();
+    }, 1500);
+    refreshIcons();
+  }
+  return true;
+}
 
 /** Logo completa da Lumix: as duas versões vão no HTML e o CSS mostra a do tema atual. */
 export function brandLogoHtml(cls = '') {

@@ -2,7 +2,7 @@
 // controles de edição no modal (um para cada tipo), mais os chips de status
 // (um por grupo de status do campo; valor em "<field_id>:status:<group_id>").
 import { icon, refreshIcons, fieldIconName, FIELD_TYPE_ICONS } from './icons.js';
-import { chipHtml } from './common.js';
+import { chipHtml, copyText } from './common.js';
 import {
   esc, el, formatCurrency, formatNumber, parseNumber, formatDateBR, dateDistance,
   whatsappLink, normalizeUrl, hostnameOf, autoResize, uid, randomPaletteColor,
@@ -60,7 +60,10 @@ function summaryValue(field, value) {
       const d = field.is_deadline ? dateDistance(value) : null;
       return { html: `<span>${esc(formatDateBR(value))}${d ? ` · ${esc(d.label)}` : ''}</span>`, cls: d?.overdue ? 'is-overdue' : '' };
     }
-    case 'url': return { html: `<span>${esc(hostnameOf(value))}</span>` };
+    case 'url': return {
+      html: `<span class="card__link">${esc(hostnameOf(value))}</span>
+        <button type="button" class="card__copy" data-copy="${esc(normalizeUrl(value))}" title="Copiar link" aria-label="Copiar link">${icon('copy')}</button>`,
+    };
     case 'textarea': return { html: `<span>${esc(String(value).split('\n')[0])}</span>` };
     default: return { html: `<span>${esc(String(value))}</span>` };
   }
@@ -131,7 +134,8 @@ function urlControl(field, value, onChange) {
   const input = el(`<input class="input input--invisible" type="url" value="${esc(value ?? '')}" placeholder="https://…" autocomplete="off" />`);
   const view = el(`<div class="field-link hidden">
     <a target="_blank" rel="noopener"></a>
-    <button type="button" class="btn btn--ghost btn--icon btn--sm" title="Editar">${icon('pencil')}</button>
+    <button type="button" class="btn btn--ghost btn--icon btn--sm" data-copy-link title="Copiar link" aria-label="Copiar link">${icon('copy')}</button>
+    <button type="button" class="btn btn--ghost btn--icon btn--sm" data-edit-link title="Editar" aria-label="Editar">${icon('pencil')}</button>
   </div>`);
   // Fora de foco o link é clicável; o lápis volta para edição.
   const sync = () => {
@@ -147,7 +151,9 @@ function urlControl(field, value, onChange) {
       input.classList.remove('hidden');
     }
   };
-  view.querySelector('button').addEventListener('click', () => {
+  const copyBtn = view.querySelector('[data-copy-link]');
+  copyBtn.addEventListener('click', () => copyText(view.querySelector('a').href, copyBtn));
+  view.querySelector('[data-edit-link]').addEventListener('click', () => {
     view.classList.add('hidden');
     input.classList.remove('hidden');
     input.focus();

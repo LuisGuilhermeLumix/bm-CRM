@@ -3,11 +3,11 @@ import Sortable from 'https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/modular/sor
 import { icon, refreshIcons } from './icons.js';
 import { esc, relativeTime, formatDateTimeBR, isTyping, randomPaletteColor } from '../utils.js';
 import {
-  state, on, flushPendingRenders, getColumn, getTag, profileOf, sortedColumns, cardsInColumn, hasActiveFilters,
+  state, on, flushPendingRenders, getColumn, getTag, getCard, profileOf, sortedColumns, cardsInColumn, hasActiveFilters,
 } from '../state.js';
 import { createColumn, updateColumn, deleteColumn, reorderColumns, moveColumn } from '../columns.js';
 import { createCard, moveCard, cardMatchesFilters, cardFields } from '../cards.js';
-import { chipHtml, avatarHtml, emptyHtml } from './common.js';
+import { chipHtml, avatarHtml, emptyHtml, copyText } from './common.js';
 import { fieldSummaryHtml } from './fieldInputs.js';
 import { openMenu, openDialog, confirmDialog, promptDialog } from './dialog.js';
 import { openColorPopover } from './colorPicker.js';
@@ -23,12 +23,18 @@ let editingColumnId = null;  // coluna sendo renomeada inline
 let justDragged = false;
 let deferred = false;
 
+// Cards abertos (mostrando todos os campos). Só em memória, fora do render():
+// sobrevive a qualquer re-render e some ao recarregar a página.
+const expanded = new Set();
+const COLLAPSED_FIELDS = 3;
+
 const host = () => document.getElementById('board');
 
 export function initKanban() {
   ['board', 'cards', 'columns', 'fields', 'tags', 'filters', 'profiles'].forEach((ev) => on(ev, () => render(false)));
   const h = host();
   h.addEventListener('click', onClick);
+  h.addEventListener('keydown', onKeydown);
   h.addEventListener('focusout', () => {
     if (deferred) { deferred = false; setTimeout(() => render(false), 0); }
   });
@@ -152,11 +158,17 @@ function cardHtml(card) {
   // só os campos que ESTE card tem (card.field_ids), e só os marcados "mostrar no card"
   const fields = cardFields(card).filter((f) => f.show_on_card).map((f) => fieldSummaryHtml(f, card.values)).filter(Boolean);
   const creator = profileOf(card.created_by);
+  // Fechado mostra só as primeiras linhas; a faixa só existe quando há o que esconder.
+  const collapsible = fields.length > COLLAPSED_FIELDS;
+  const open = expanded.has(card.id);
+  const shown = collapsible && !open ? fields.slice(0, COLLAPSED_FIELDS) : fields;
+  const toggleLabel = open ? 'Mostrar menos' : 'Mostrar tudo';
   return `
   <article class="card" data-card-id="${card.id}">
     <div class="card__title">${esc(card.title)}</div>
     ${tags.length ? `<div class="card__tags">${tags.map((t) => chipHtml(t.name, t.color, { small: true })).join('')}</div>` : ''}
-    ${fields.length ? `<div class="card__fields">${fields.join('')}</div>` : ''}
+    ${shown.length ? `<div class="card__fields">${shown.join('')}</div>` : ''}
+    ${collapsible ? `<div class="card__toggle" data-card-toggle role="button" tabindex="0" aria-expanded="${open}" aria-label="${toggleLabel}" title="${toggleLabel}">${icon(open ? 'chevron-up' : 'chevron-down')}</div>` : ''}
     <div class="card__footer">
       <span class="row">${avatarHtml(creator, 'sm')}</span>
       <span title="Atualizado em ${esc(formatDateTimeBR(card.updated_at))}">${esc(relativeTime(card.updated_at))}</span>
@@ -169,6 +181,18 @@ function cardHtml(card) {
 // ----------------------------------------------------------------------------
 function onClick(e) {
   const t = e.target;
+
+  // Copiar link e expandir/recolher vêm antes do .card: não abrem o modal.
+  const copy = t.closest('[data-copy]');
+  if (copy) {
+    if (!justDragged) copyText(copy.dataset.copy, copy);
+    return;
+  }
+  const toggle = t.closest('[data-card-toggle]');
+  if (toggle) {
+    if (!justDragged) toggleCard(toggle.closest('.card'));
+    return;
+  }
 
   const card = t.closest('.card');
   if (card) {
@@ -214,6 +238,27 @@ function onClick(e) {
 
   const openSet = t.closest('[data-open-settings]');
   if (openSet) { openBoardSettings(openSet.dataset.openSettings); }
+}
+
+// A faixa é um div (botão nativo atrapalha o arraste no Firefox), então o teclado é tratado aqui.
+function onKeydown(e) {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const toggle = e.target.closest?.('[data-card-toggle]');
+  if (!toggle) return;
+  e.preventDefault();
+  toggleCard(toggle.closest('.card'), true);
+}
+
+/** Abre/fecha um card e troca só o HTML dele (sem re-render do board: não pisca nem perde scroll). */
+function toggleCard(cardEl, keepFocus = false) {
+  const id = cardEl?.dataset.cardId;
+  const card = getCard(id);
+  if (!card) return;
+  if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
+  const list = cardEl.parentElement;
+  cardEl.outerHTML = cardHtml(card).trim();
+  refreshIcons();
+  if (keepFocus) list?.querySelector(`.card[data-card-id="${id}"] [data-card-toggle]`)?.focus();
 }
 
 function bindInlineForms(h) {
