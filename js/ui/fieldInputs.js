@@ -152,7 +152,7 @@ function urlControl(field, value, onChange) {
     }
   };
   const copyBtn = view.querySelector('[data-copy-link]');
-  copyBtn.addEventListener('click', () => copyText(view.querySelector('a').href, copyBtn));
+  copyBtn.addEventListener('click', () => copyText(view.querySelector('a').href, { btn: copyBtn }));
   view.querySelector('[data-edit-link]').addEventListener('click', () => {
     view.classList.add('hidden');
     input.classList.remove('hidden');

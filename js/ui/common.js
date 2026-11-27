@@ -20,10 +20,12 @@ function legacyCopy(text) {
 }
 
 /**
- * Copia `text` para a área de transferência e avisa por toast.
- * Se `btn` for passado, o ícone dele vira "check" por 1,5 s e depois volta.
+ * Copia `text` para a área de transferência e avisa por toast. Fonte única de
+ * "copiar" do app. Se `btn` for passado (botão só com o ícone "copy"), o ícone
+ * vira "check" por 1,5 s e depois volta. `success`/`error` trocam o texto do
+ * toast para quem copia outra coisa que não um link. Retorna true/false.
  */
-export async function copyText(text, btn = null) {
+export async function copyText(text, { btn = null, success = 'Link copiado', error = 'Não foi possível copiar' } = {}) {
   let ok = false;
   try {
     if (navigator.clipboard?.writeText && window.isSecureContext) {
@@ -35,9 +37,9 @@ export async function copyText(text, btn = null) {
   } catch {
     ok = legacyCopy(text);
   }
-  if (!ok) { toast('Não foi possível copiar', { type: 'error' }); return false; }
+  if (!ok) { toast(error, { type: 'error' }); return false; }
 
-  toast('Link copiado', { type: 'success' });
+  toast(success, { type: 'success' });
   if (btn) {
     clearTimeout(btn._copyTimer);
     btn.classList.add('is-copied');

@@ -3,7 +3,7 @@
 // clica em "Mostrar" ou "Copiar"; mostrado, some sozinho em 30 segundos.
 import { icon, refreshIcons } from '../icons.js';
 import { esc, debounce, autoResize, normalizeUrl, hostnameOf } from '../../utils.js';
-import { chipHtml, clientAvatarHtml, emptyHtml } from '../common.js';
+import { chipHtml, clientAvatarHtml, emptyHtml, copyText } from '../common.js';
 import { openDialog, confirmDialog } from '../dialog.js';
 import { toastError, toastSuccess } from '../toast.js';
 import { clientSelectHtml } from '../entryForm.js';
@@ -18,21 +18,7 @@ import {
 export const REVEAL_MS = 30000;
 let ctx = null;
 
-/** Copia para a área de transferência (com plano B para navegador sem a API). */
-async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.cssText = 'position:fixed;opacity:0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    if (!ok) throw new Error('O navegador não deixou copiar. Use "Mostrar" e copie à mão.');
-  }
-}
+const COPY_ERROR = 'O navegador não deixou copiar. Use "Mostrar" e copie à mão.';
 
 const updatedLabel = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '');
 
@@ -153,12 +139,12 @@ async function copySecret(c, cred) {
   // se já está à mostra, copia o que está na tela; senão busca e copia sem exibir
   const value = c.revealed.get(cred.id)?.value ?? await fetchSecret(c, cred);
   if (value == null) return;
-  try { await copyText(value); toastSuccess('Segredo copiado.'); } catch (e) { toastError(e); }
+  await copyText(value, { success: 'Segredo copiado.', error: COPY_ERROR });
 }
 
 async function copyLogin(cred) {
   if (!cred.login) return;
-  try { await copyText(cred.login); toastSuccess('Login copiado.'); } catch (e) { toastError(e); }
+  await copyText(cred.login, { success: 'Login copiado.', error: COPY_ERROR });
 }
 
 // ----------------------------------------------------------------------------

@@ -185,7 +185,7 @@ function onClick(e) {
   // Copiar link e expandir/recolher vêm antes do .card: não abrem o modal.
   const copy = t.closest('[data-copy]');
   if (copy) {
-    if (!justDragged) copyText(copy.dataset.copy, copy);
+    if (!justDragged) copyText(copy.dataset.copy, { btn: copy });
     return;
   }
   const toggle = t.closest('[data-card-toggle]');

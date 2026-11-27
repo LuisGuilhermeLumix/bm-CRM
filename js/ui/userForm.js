@@ -6,16 +6,13 @@ import { esc } from '../utils.js';
 import { state, sortedBoards } from '../state.js';
 import { SECTIONS } from '../router.js';
 import { openDialog } from './dialog.js';
+import { copyText } from './common.js';
 import { toastError, toastSuccess } from './toast.js';
 import { ADMIN_ONLY_SECTIONS } from '../access.js';
 import { createUser, setAccess, randomPassword } from '../fin/users.js';
 
 /** Seções que um member pode receber (as só-admin ficam de fora). */
 const MEMBER_SECTIONS = SECTIONS.filter((s) => !ADMIN_ONLY_SECTIONS.includes(s.id));
-
-async function copyText(text) {
-  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
-}
 
 /**
  * openUserForm({ profile, access, types, onSaved })
@@ -89,9 +86,9 @@ export function openUserForm({ profile = null, access = null, types = [], onSave
 
   if (isNew) {
     $('ufGen').addEventListener('click', () => { $('ufPass').value = randomPassword(); });
-    $('ufCopy').addEventListener('click', async () => {
+    $('ufCopy').addEventListener('click', () => {
       if (!$('ufPass').value) return;
-      if (await copyText($('ufPass').value)) toastSuccess('Senha copiada.'); else toastError('O navegador não deixou copiar.');
+      copyText($('ufPass').value, { success: 'Senha copiada.', error: 'O navegador não deixou copiar.' });
     });
     $('ufPass').value = randomPassword();
   }
