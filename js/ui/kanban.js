@@ -158,17 +158,19 @@ function cardHtml(card) {
   // só os campos que ESTE card tem (card.field_ids), e só os marcados "mostrar no card"
   const fields = cardFields(card).filter((f) => f.show_on_card).map((f) => fieldSummaryHtml(f, card.values)).filter(Boolean);
   const creator = profileOf(card.created_by);
-  // Fechado mostra só as primeiras linhas; a faixa só existe quando há o que esconder.
+  // Fechado mostra só as primeiras linhas; o toggle (na linha do título) só existe quando há o que esconder.
   const collapsible = fields.length > COLLAPSED_FIELDS;
   const open = expanded.has(card.id);
   const shown = collapsible && !open ? fields.slice(0, COLLAPSED_FIELDS) : fields;
   const toggleLabel = open ? 'Mostrar menos' : 'Mostrar tudo';
   return `
   <article class="card" data-card-id="${card.id}">
-    <div class="card__title">${esc(card.title)}</div>
+    <div class="card__title">
+      <span class="card__title-text">${esc(card.title)}</span>
+      ${collapsible ? `<div class="card__toggle" data-card-toggle role="button" tabindex="0" aria-expanded="${open}" aria-label="${toggleLabel}" title="${toggleLabel}">${icon(open ? 'chevron-up' : 'chevron-down')}</div>` : ''}
+    </div>
     ${tags.length ? `<div class="card__tags">${tags.map((t) => chipHtml(t.name, t.color, { small: true })).join('')}</div>` : ''}
     ${shown.length ? `<div class="card__fields">${shown.join('')}</div>` : ''}
-    ${collapsible ? `<div class="card__toggle" data-card-toggle role="button" tabindex="0" aria-expanded="${open}" aria-label="${toggleLabel}" title="${toggleLabel}">${icon(open ? 'chevron-up' : 'chevron-down')}</div>` : ''}
     <div class="card__footer">
       <span class="row">${avatarHtml(creator, 'sm')}</span>
       <span title="Atualizado em ${esc(formatDateTimeBR(card.updated_at))}">${esc(relativeTime(card.updated_at))}</span>
@@ -240,7 +242,7 @@ function onClick(e) {
   if (openSet) { openBoardSettings(openSet.dataset.openSettings); }
 }
 
-// A faixa é um div (botão nativo atrapalha o arraste no Firefox), então o teclado é tratado aqui.
+// O toggle é um div (botão nativo atrapalha o arraste no Firefox), então o teclado é tratado aqui.
 function onKeydown(e) {
   if (e.key !== 'Enter' && e.key !== ' ') return;
   const toggle = e.target.closest?.('[data-card-toggle]');
