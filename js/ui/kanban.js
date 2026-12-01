@@ -101,6 +101,9 @@ function columnHtml(col) {
   const over = col.wip_limit != null && all.length > col.wip_limit;
   const countLabel = filtering ? `${visible.length}/${all.length}` : (col.wip_limit != null ? `${all.length}/${col.wip_limit}` : `${all.length}`);
   const adding = addingInColumn === col.id;
+  // Botão "expandir/recolher todos": só existe se há card recolhível entre os visíveis.
+  const collapsible = visible.filter((c) => isCollapsible(c));
+  const allOpen = isAllOpen(collapsible);
 
   return `
   <section class="column" data-column-id="${col.id}" style="--c:${esc(col.color)}">
@@ -110,6 +113,7 @@ function columnHtml(col) {
         ? `<input class="input input--sm column__name-input" value="${esc(col.name)}" data-rename="${col.id}" autocomplete="off" />`
         : `<h3 class="column__name" data-rename-trigger="${col.id}" title="Clique para renomear">${esc(col.name)}</h3>`}
       <span class="column__count ${over ? 'is-over' : ''}" title="${col.wip_limit != null ? `Limite WIP: ${col.wip_limit}` : 'Cards na coluna'}">${countLabel}</span>
+      ${collapsible.length ? `<button class="btn btn--ghost btn--icon btn--sm column__toggle" data-col-toggle="${col.id}" aria-label="${colToggleLabel(allOpen)}" title="${colToggleLabel(allOpen)}">${colToggleIcon(allOpen)}</button>` : ''}
       <button class="btn btn--ghost btn--icon btn--sm column__menu" data-colmenu="${col.id}" aria-label="Opções da coluna" aria-expanded="false">${icon('ellipsis')}</button>
     </header>
     ${over ? `<div class="column__wip">${icon('triangle-alert', 'ico--sm')} Limite de ${col.wip_limit} ultrapassado</div>` : ''}
@@ -153,13 +157,33 @@ function addColumnHtml() {
   </div>`;
 }
 
+/** Linhas de campo do card: só os campos que ESTE card tem (card.field_ids), marcados "mostrar no card" e com valor. */
+function cardFieldRows(card) {
+  return cardFields(card).filter((f) => f.show_on_card).map((f) => fieldSummaryHtml(f, card.values)).filter(Boolean);
+}
+
+/** Recolhível = tem mais linhas de campo do que o card fechado mostra. Regra única do toggle do card e do da coluna. */
+function isCollapsible(card, rows = cardFieldRows(card)) {
+  return rows.length > COLLAPSED_FIELDS;
+}
+
+/** Cards recolhíveis visíveis da coluna (respeita o filtro ativo). */
+function collapsibleInColumn(colId) {
+  const all = cardsInColumn(colId);
+  return (hasActiveFilters() ? all.filter(cardMatchesFilters) : all).filter((c) => isCollapsible(c));
+}
+
+// Estado do toggle da coluna é derivado do Set `expanded`, nunca guardado.
+const isAllOpen = (cards) => cards.every((c) => expanded.has(c.id));
+const colToggleLabel = (allOpen) => (allOpen ? 'Recolher todos os cards' : 'Expandir todos os cards');
+const colToggleIcon = (allOpen) => icon(allOpen ? 'chevrons-up' : 'chevrons-down');
+
 function cardHtml(card) {
   const tags = (card.tag_ids || []).map(getTag).filter(Boolean);
-  // só os campos que ESTE card tem (card.field_ids), e só os marcados "mostrar no card"
-  const fields = cardFields(card).filter((f) => f.show_on_card).map((f) => fieldSummaryHtml(f, card.values)).filter(Boolean);
+  const fields = cardFieldRows(card);
   const creator = profileOf(card.created_by);
   // Fechado mostra só as primeiras linhas; o toggle (na linha do título) só existe quando há o que esconder.
-  const collapsible = fields.length > COLLAPSED_FIELDS;
+  const collapsible = isCollapsible(card, fields);
   const open = expanded.has(card.id);
   const shown = collapsible && !open ? fields.slice(0, COLLAPSED_FIELDS) : fields;
   const toggleLabel = open ? 'Mostrar menos' : 'Mostrar tudo';
@@ -216,6 +240,10 @@ function onClick(e) {
   if (t.closest('[data-inline-submit]')) { submitInlineCard(t.closest('[data-inline-add]')); return; }
   if (t.closest('[data-inline-cancel]')) { addingInColumn = null; render(true); return; }
 
+  // Antes do menu e do rename: o clique no toggle da coluna não dispara nenhum dos dois.
+  const colToggle = t.closest('[data-col-toggle]');
+  if (colToggle) { toggleColumnCards(colToggle.dataset.colToggle); return; }
+
   const menu = t.closest('[data-colmenu]');
   if (menu) { openColumnMenu(menu, menu.dataset.colmenu); return; }
 
@@ -259,8 +287,63 @@ function toggleCard(cardEl, keepFocus = false) {
   if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
   const list = cardEl.parentElement;
   cardEl.outerHTML = cardHtml(card).trim();
+  syncColumnToggle(list?.closest('.column'));
   refreshIcons();
   if (keepFocus) list?.querySelector(`.card[data-card-id="${id}"] [data-card-toggle]`)?.focus();
+}
+
+/** Recalcula o estado do toggle da coluna e troca só o ícone e os títulos (quem chama dá o refreshIcons). */
+function syncColumnToggle(section) {
+  const btn = section?.querySelector('.column__toggle');
+  if (!btn) return;
+  const allOpen = isAllOpen(collapsibleInColumn(section.dataset.columnId));
+  btn.title = colToggleLabel(allOpen);
+  btn.setAttribute('aria-label', colToggleLabel(allOpen));
+  btn.innerHTML = colToggleIcon(allOpen);
+}
+
+/** Abre ou fecha de uma vez todos os cards recolhíveis da coluna e re-renderiza só ela. */
+function toggleColumnCards(colId) {
+  const cards = collapsibleInColumn(colId);
+  if (!cards.length) return;
+  if (isAllOpen(cards)) cardsInColumn(colId).forEach((c) => expanded.delete(c.id));
+  else cards.forEach((c) => expanded.add(c.id));
+  rerenderColumn(colId);
+}
+
+/**
+ * Troca o HTML de uma única coluna (sem render() do board: não pisca nem mexe nas outras),
+ * preservando o scroll da lista, o texto do form "adicionar card" e o foco no toggle,
+ * e recriando só o Sortable da lista dela.
+ */
+function rerenderColumn(colId) {
+  const col = getColumn(colId);
+  const find = () => host().querySelector(`.column[data-column-id="${colId}"]`);
+  const section = find();
+  if (!col || !section) return;
+
+  const oldList = section.querySelector('.column__list');
+  const scrollTop = oldList?.scrollTop || 0;
+  const draft = section.querySelector('[data-inline-title]')?.value;
+  const hadFocus = section.querySelector('.column__toggle') === document.activeElement;
+
+  const i = sortables.findIndex((s) => s.el === oldList);
+  if (i !== -1) {
+    try { sortables[i].destroy(); } catch { /* ignore */ }
+    sortables.splice(i, 1);
+  }
+
+  section.outerHTML = columnHtml(col).trim();
+  refreshIcons();
+
+  const fresh = find();
+  const list = fresh.querySelector('.column__list');
+  list.scrollTop = scrollTop;
+  const ta = fresh.querySelector('[data-inline-title]');
+  if (ta && draft) ta.value = draft;
+  bindInlineForms(fresh);
+  sortables.push(cardSortable(list));
+  if (hadFocus) fresh.querySelector('.column__toggle')?.focus();
 }
 
 function bindInlineForms(h) {
@@ -413,12 +496,33 @@ export async function askDeleteColumn(colId) {
 // ----------------------------------------------------------------------------
 // Drag-and-drop
 // ----------------------------------------------------------------------------
-function initSortables(kanban) {
-  const common = { animation: 150, delay: 150, delayOnTouchOnly: true, touchStartThreshold: 5, fallbackTolerance: 3 };
+const SORTABLE_COMMON = { animation: 150, delay: 150, delayOnTouchOnly: true, touchStartThreshold: 5, fallbackTolerance: 3 };
 
+/** Sortable dos cards de uma lista. Separado pra recriar só o de uma coluna (rerenderColumn). */
+function cardSortable(list) {
+  return new Sortable(list, {
+    ...SORTABLE_COMMON,
+    group: 'cards',
+    draggable: '.card',
+    ghostClass: 'card--ghost',
+    chosenClass: 'card--chosen',
+    dragClass: 'card--drag',
+    fallbackOnBody: true,
+    emptyInsertThreshold: 24,
+    onStart: () => { state.dragging = true; },
+    onEnd: (evt) => {
+      justDragged = true;
+      setTimeout(() => { justDragged = false; }, 200);
+      onCardDrop(evt);
+      setTimeout(() => { state.dragging = false; flushPendingRenders(); }, 0);
+    },
+  });
+}
+
+function initSortables(kanban) {
   // colunas
   sortables.push(new Sortable(kanban, {
-    ...common,
+    ...SORTABLE_COMMON,
     group: 'columns',
     draggable: '.column',
     handle: '.column__header',
@@ -439,25 +543,7 @@ function initSortables(kanban) {
   }));
 
   // cards
-  kanban.querySelectorAll('.column__list').forEach((list) => {
-    sortables.push(new Sortable(list, {
-      ...common,
-      group: 'cards',
-      draggable: '.card',
-      ghostClass: 'card--ghost',
-      chosenClass: 'card--chosen',
-      dragClass: 'card--drag',
-      fallbackOnBody: true,
-      emptyInsertThreshold: 24,
-      onStart: () => { state.dragging = true; },
-      onEnd: (evt) => {
-        justDragged = true;
-        setTimeout(() => { justDragged = false; }, 200);
-        onCardDrop(evt);
-        setTimeout(() => { state.dragging = false; flushPendingRenders(); }, 0);
-      },
-    }));
-  });
+  kanban.querySelectorAll('.column__list').forEach((list) => { sortables.push(cardSortable(list)); });
 }
 
 /**

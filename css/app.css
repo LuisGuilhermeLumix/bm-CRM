@@ -362,6 +362,8 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.6; cursor: po
   background: var(--surface-2); border-radius: var(--radius-pill); padding: 2px 8px; white-space: nowrap;
 }
 .column__count.is-over { background: var(--danger-soft); color: var(--danger); }
+/* Expandir/recolher todos os cards: mesmo botão do menu, ícone mais discreto; o hover é o do .btn--ghost. */
+.column__toggle { color: var(--text-3); }
 .column__menu { opacity: 0; transition: opacity var(--transition); }
 .column:hover .column__menu, .column__menu[aria-expanded="true"] { opacity: 1; }
 .column__list {
